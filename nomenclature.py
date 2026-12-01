@@ -15,5 +15,6 @@ EVALUATORS = {
 }
 
 MODELS = {
-    "TEHGT": TEHGT,
+    "TEHGN": TEHGN,
+    "T-M2S": TM2S,
 }

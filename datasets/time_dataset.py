@@ -100,7 +100,89 @@ class TimeDataset(Dataset):
         # Returns: backward_idx, backward_attr, forward_idx, forward_attr
         return empty_idx, empty_attr, empty_idx, empty_attr
 
-    
+    def simulate_missing_from_mask(self, img_mask, missing_ratio=0.5, seed=None): ## MCAR
+        img_mask = img_mask.copy()
+
+        if seed is not None:
+            np.random.seed(seed)
+
+        # Indices of available images
+        available_idx = np.where(img_mask)[0]
+
+        # Number to remove
+        n_remove = int(round(len(available_idx) * missing_ratio))
+
+        # Randomly choose available images to remove
+        remove_idx = np.random.choice(
+            available_idx,
+            size=n_remove,
+            replace=False
+        )
+
+        # Mark them as missing
+        img_mask[remove_idx] = False
+
+        return img_mask
+
+    def mar_image_removal(self, mask, timestamps, removal_rate=0.5, alpha=1.0, seed=42):
+        """Simulate MAR using observed timestamps, never image features or labels.
+
+        Accept matching 1D arrays (T,) for one user's image mask and post
+        timestamps in seconds. Lower local posting activity (larger neighboring
+        gaps) increases removal weight. NaN timestamps denote padding.
+        alpha controls the activity effect; alpha=0 gives uniform MCAR.
+
+        Return a mask copy with the original shape/dtype and exactly
+        round(removal_rate * mask.sum()) available images removed.
+        A seed reproduces sampling without changing global NumPy RNG state.
+        """
+        rng = np.random.default_rng(seed)
+        mask = np.asarray(mask).copy()
+        timestamps = np.asarray(timestamps, dtype=float)
+        if mask.shape != timestamps.shape or mask.ndim != 1:
+            raise ValueError("mask and timestamps must have the same 1D shape")
+        if not np.isfinite(removal_rate) or not 0 <= removal_rate <= 1:
+            raise ValueError("removal_rate must be finite and between 0 and 1")
+        if not np.isfinite(alpha) or alpha < 0:
+            raise ValueError("alpha must be finite and nonnegative")
+        if not np.all((mask == 0) | (mask == 1)):
+            raise ValueError("mask must contain only 0 and 1")
+        if np.any((mask == 1) & ~np.isfinite(timestamps)):
+            raise ValueError("available images must have finite timestamps")
+
+        available = np.flatnonzero(mask)
+        n_remove = int(round(removal_rate * available.size))
+        if n_remove == 0:
+            return mask
+        if n_remove == available.size:
+            mask.flat[available] = 0
+            return mask
+
+        # Use all observed posts, including those without images.
+        valid = np.flatnonzero(np.isfinite(timestamps))
+        order = valid[np.argsort(timestamps[valid], kind="stable")]
+        gaps = np.diff(timestamps[order]) / 86400.0
+        mean_gaps = np.ones(order.size, dtype=float)
+        if order.size > 1:
+            mean_gaps[0], mean_gaps[-1] = gaps[0], gaps[-1]
+            if order.size > 2:
+                mean_gaps[1:-1] = gaps[:-1] / 2.0 + gaps[1:] / 2.0
+        activity = np.ones(mask.size, dtype=float)
+        # Floor gaps at one second to handle duplicate timestamps.
+        activity[order] = 1.0 / np.maximum(mean_gaps, 1.0 / 86400.0)
+        activity = activity[available]
+
+        # Stable inverse-activity weights; keep every candidate selectable.
+        log_weights = -np.log(activity)
+        log_weights -= log_weights.max()
+        with np.errstate(over="ignore"):
+            weights = np.exp(np.maximum(alpha * log_weights, -700.0))
+        weights /= weights.sum()
+        selected = rng.choice(available, size=n_remove, replace=False, p=weights)
+        mask.flat[selected] = 0
+        return mask
+
+   
     def load_multimodal_graph(
         self,
         image_embeddings,        # list/array: each item is np.ndarray[D_img] or a sentinel (e.g., float/None)
@@ -198,6 +280,20 @@ class TimeDataset(Dataset):
 
         # ---------- build graph ----------
         data = HeteroData()
+
+        #### only for ablation study on missing data:
+        # img_mask_ori = img_mask.copy()
+        # data["img_mask_ori"] = torch.from_numpy(img_mask_ori).bool()
+        # if getattr(self.args, "missing_mechanism", "MCAR") == "MAR":
+        #     img_mask = self.mar_image_removal(
+        #         img_mask, d_sel, removal_rate=getattr(self.args, "missing_rate", 0.25),
+        #         alpha=getattr(self.args, "mar_alpha", 1.0),
+        #         seed=getattr(self.args, "missing_seed", 40))
+        # elif getattr(self.args, "missing_mechanism", "MCAR") == "MCAR":
+        #     img_mask = self.simulate_missing_from_mask(img_mask, missing_ratio=getattr(self.args, "missing_rate", 0.25))
+        # # print("img_mask aft: ", img_mask.sum(), img_mask_ori.sum())
+        # # print()
+
 
         # Node features (only valid entries; padded steps are dropped by mask)
         data['text'].x    = torch.from_numpy(t_emb[txt_mask]).float()

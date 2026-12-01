@@ -128,7 +128,7 @@ class EdgeAwareRelationalAttention(nn.Module):
 
 
 # ---------- full hetero GNN ----------
-class TEHGT(nn.Module):
+class TEHGN(nn.Module):
     def __init__(self, args):
         super().__init__()
         self.args = args

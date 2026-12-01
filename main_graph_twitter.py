@@ -16,7 +16,7 @@ torch.manual_seed(28)
 parser = argparse.ArgumentParser(description="Do stuff.")
 
 parser.add_argument("--config_file", default="./configs/combos/clip_mentalbert_graph.yaml")
-parser.add_argument("--model", type=str, default="HGNN")
+parser.add_argument("--model", type=str, default="TEHGN")
 parser.add_argument("--epochs", type=int, default=500)
 parser.add_argument("--batch_size", type=int, default=256)
 parser.add_argument("--accumulation_steps", type=int, default=1)
@@ -29,6 +29,7 @@ parser.add_argument("--image_embeddings_type", type=str, default="clip")
 parser.add_argument("--text_embeddings_type", type=str, default="mentalbert")
 parser.add_argument("--K", type=int, default=30)
 parser.add_argument("--date_threshold", type=int, default=30)
+
 
 args = parser.parse_args()
 args, cfg = load_args(args)

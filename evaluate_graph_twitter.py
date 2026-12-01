@@ -45,7 +45,7 @@ def count_parameters(model: nn.Module) -> dict:
 parser = argparse.ArgumentParser(description="Do stuff.")
 
 parser.add_argument("--config_file", type=str, default="./configs/combos/clip_mentalbert_graph.yaml")
-parser.add_argument("--model", type=str, default="HGNNv8")
+parser.add_argument("--model", type=str, default="TEHGN")
 # parser.add_argument("--output_dir", type=str, default="twitter")
 parser.add_argument("--dataset", type=str, default="twitter")
 parser.add_argument("--window_size", type=int, default=128)
@@ -56,7 +56,8 @@ parser.add_argument("--fold", type=int, default=0)
 parser.add_argument("--batch_size", type=int, default=1)
 parser.add_argument("--K", type=int, default=30)
 parser.add_argument("--date_threshold", type=int, default=30)
-
+parser.add_argument("--missing_seed", type=int, default=40)
+parser.add_argument("--missing_rate", type=float, default=0.25, choices=[0.0, 0.25, 0.5, 0.75, 1.0])
 
 args = parser.parse_args()
 args, cfg = load_args(args)
@@ -64,13 +65,14 @@ args, cfg = load_args(args)
 
 if __name__ == '__main__':
   model = nomenclature.MODELS[args.model](args)
-  path = "./checkpoints/{}-{}-ws-{}-{}-{}-K-{}".format(
+  path = "./checkpoints/{}-{}-ws-{}-{}-{}-K-{}-date_threshold-{}".format(
       args.model,
       args.dataset,
       args.window_size,
       args.image_embeddings_type,
       args.text_embeddings_type,
       args.K,
+      args.date_threshold
   )
   model_name = [ fn for fn in os.listdir(path) if fn.startswith("fold-{}".format(args.fold)) ][0]
   checkpoint_path = os.path.join(path, model_name)
