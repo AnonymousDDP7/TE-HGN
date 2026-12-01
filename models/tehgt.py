@@ -149,8 +149,8 @@ class TEHGT(nn.Module):
         # For each relation we instantiate an EdgeAwareRelationalAttention
         self.relation_modules = nn.ModuleDict()
         relations = [
-            ('text', 'temporal', 'text'),
-            ('image', 'temporal', 'image'),
+            ('text', 'ordinal', 'text'),
+            ('image', 'ordinal', 'image'),
             ('text', 'aligns_with', 'image'),
             ('image', 'aligns_with', 'text'),
             ('text', 'back', 'text'),

@@ -67,8 +67,6 @@ class TimeDataset(Dataset):
         # 2. Compute difference matrix
         diff_mat = t_valid[None, :] - t_valid[:, None]
 
-        # 3. Create Mask: Strictly Future AND Within Context
-        # triu(k=1) ensures i < j (past -> future direction)
         triu_mask = np.triu(np.ones_like(diff_mat, dtype=bool), k=1)
         valid_mask = triu_mask & (diff_mat <= context_size)
         
@@ -87,19 +85,19 @@ class TimeDataset(Dataset):
         dst_t = torch.from_numpy(dst).long()
         delta_t = torch.from_numpy(deltas).float().view(-1, 1)
 
-        # PAST: src(earlier) -> dst(later)
+        # Backward: src(earlier) -> dst(later)
         past_index = torch.stack([src_t, dst_t])
         
-        # FUTURE: dst(later) -> src(earlier)
-        future_index = torch.stack([dst_t, src_t])
+        # Forward: dst(later) -> src(earlier)
+        forward_index = torch.stack([dst_t, src_t])
         
-        return past_index, delta_t, future_index, delta_t
+        return past_index, delta_t, forward_index, delta_t
 
     def _empty_edges(self):
         """Helper to return consistent empty edge formats."""
         empty_idx = torch.zeros((2, 0), dtype=torch.long)
         empty_attr = torch.zeros((0, 1), dtype=torch.float)
-        # Returns: past_idx, past_attr, fut_idx, fut_attr
+        # Returns: past_idx, past_attr, forward_idx, forward_attr
         return empty_idx, empty_attr, empty_idx, empty_attr
 
     
@@ -136,22 +134,21 @@ class TimeDataset(Dataset):
             order_idx = np.random.permutation(N)
 
         # Window selection (pad if window is larger than sequence length)
+        if self.kind == "test":
+            np.random.seed(42)  # fixed seed for reproducibility in test set
         np.random.seed()
         W_size = int(getattr(self, "window_size", N))
         high_ = N - W_size
         if high_ <= 0:
             start_idx = 0
             end_idx = N
-            padding_amount = -high_  # add this many "future" padded steps            
         elif self.kind in ["valid"] : ##if N > W_size
             start_idx = N - W_size 
             end_idx = N 
-            padding_amount = 0  # add this many "future" padded steps
         else:
             # include the last valid start by using high_ + 1
             start_idx = np.random.randint(0, high_ + 1)
             end_idx = start_idx + W_size
-            padding_amount = 0
 
 
         idxs = np.asarray(order_idx[start_idx:end_idx], dtype=np.int64)
@@ -195,8 +192,6 @@ class TimeDataset(Dataset):
         else:
             d_proc = d_sel.astype(np.float64)
             
-        dates = dates / 24. # Date difference
-
         # ---------- padding to window_size (if any) ----------
         # text/emotion exist for each chosen step; image may be missing
         txt_mask = np.ones(T_win, dtype=bool)
@@ -212,10 +207,10 @@ class TimeDataset(Dataset):
         edge_index_txt, edge_attr_txt = self.build_window_edges_vectorized(txt_mask, context_size, self_loop=True)
         edge_index_img, edge_attr_img = self.build_window_edges_vectorized(img_mask, context_size, self_loop=True)
 
-        data['text',   'temporal', 'text'  ].edge_index = edge_index_txt
-        data['text',   'temporal', 'text'  ].edge_attr  = edge_attr_txt
-        data['image',  'temporal', 'image' ].edge_index = edge_index_img
-        data['image',  'temporal', 'image' ].edge_attr  = edge_attr_img
+        data['text',   'ordinal', 'text'  ].edge_index = edge_index_txt
+        data['text',   'ordinal', 'text'  ].edge_attr  = edge_attr_txt
+        data['image',  'ordinal', 'image' ].edge_index = edge_index_img
+        data['image',  'ordinal', 'image' ].edge_attr  = edge_attr_img
 
         # ---------- cross-modal edges (same timepoint) ----------
         # Build timeline -> compact index maps for each type
@@ -227,13 +222,13 @@ class TimeDataset(Dataset):
         txt_map = mask_to_index(txt_mask)
         img_map = mask_to_index(img_mask)
 
-        # ---------- directional temporal relations: past and future ----------
+        # ---------- directional temporal relations: back and forward ----------
         # We split temporal edges into two directed types for both text and image.
-        # Past edges: from earlier timestep to later timestep (messages flow from past to current).
-        # Future edges: from later timestep to earlier timestep (messages flow from future to current).
+        # backward edges: from earlier timestep to later timestep (messages flow from previous to later).
+        # forward edges: from later timestep to earlier timestep (messages flow from later to previous).
         # date_threshold = 30
         
-        # # Text past/future
+        # # Text backward/forward
         txt_positions = np.where(txt_mask)[0].astype(np.int64)
         back_src_t, back_dst_t, back_dt_t = [], [], []
         forward_src_t, forward_dst_t, forward_dt_t = [], [], []
@@ -259,7 +254,7 @@ class TimeDataset(Dataset):
             data['text', 'forward', 'text'].edge_index = torch.zeros((2, 0), dtype=torch.long)
             data['text', 'forward', 'text'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
 
-        # Image past/future (only on available image steps)
+        # Image backward/forward (only on available image steps)
         img_positions = np.where(img_mask)[0].astype(np.int64)
         back_src_i, back_dst_i, back_dt_i = [], [], []
         forward_src_i, forward_dst_i, forward_dt_i = [], [], []
