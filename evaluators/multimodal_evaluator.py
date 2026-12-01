@@ -125,10 +125,14 @@ class MultimodalEvaluator(BaseEvaluator):
         f1 = metrics.f1_score(all_labels, all_preds)
 
         cm = metrics.confusion_matrix(all_labels, all_preds)
+        # PR-AUC (Trapezoidal Rule)
+        precision, recall, _ = metrics.precision_recall_curve(all_labels, all_probas, pos_label=1)
+        pr_auc = metrics.auc(recall, precision)
 
+        
         results = pd.DataFrame([{
             "f1": f1, "recall": recall, "precision": precision,
-            "auc": auc, "accuracy": acc,
+            "auc": auc, "accuracy": acc, "pr_auc": pr_auc,
             "confusion_matrix": cm
         }])
         
