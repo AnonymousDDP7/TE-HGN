@@ -86,18 +86,18 @@ class TimeDataset(Dataset):
         delta_t = torch.from_numpy(deltas).float().view(-1, 1)
 
         # Backward: src(earlier) -> dst(later)
-        past_index = torch.stack([src_t, dst_t])
+        backward_index = torch.stack([src_t, dst_t])
         
         # Forward: dst(later) -> src(earlier)
         forward_index = torch.stack([dst_t, src_t])
         
-        return past_index, delta_t, forward_index, delta_t
+        return backward_index, delta_t, forward_index, delta_t
 
     def _empty_edges(self):
         """Helper to return consistent empty edge formats."""
         empty_idx = torch.zeros((2, 0), dtype=torch.long)
         empty_attr = torch.zeros((0, 1), dtype=torch.float)
-        # Returns: past_idx, past_attr, forward_idx, forward_attr
+        # Returns: backward_idx, backward_attr, forward_idx, forward_attr
         return empty_idx, empty_attr, empty_idx, empty_attr
 
     

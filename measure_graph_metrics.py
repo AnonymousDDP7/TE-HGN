@@ -157,7 +157,7 @@ def build_window_edges_vectorized(mask, context_size, self_loop=True):
 
     return edge_index, edge_attr
 
-def load_multimodal_graph_v3(
+def load_multimodal_graph(
     context_size,
     W_size,
     aval_rate,
@@ -180,14 +180,12 @@ def load_multimodal_graph_v3(
     N = len(dates)
 
 
-
     order_idx = np.argsort(dates).ravel()
 
     high_ = N - W_size
     if high_ <= 0:
         start_idx = 0
         end_idx = N
-        padding_amount = -high_  # add this many "future" padded steps            
 
 
     idxs = np.asarray(order_idx[start_idx:end_idx], dtype=np.int64)
@@ -240,10 +238,10 @@ def load_multimodal_graph_v3(
     edge_index_txt, edge_attr_txt = build_window_edges_vectorized(txt_mask, context_size, self_loop=True)
     edge_index_img, edge_attr_img = build_window_edges_vectorized(img_mask, context_size, self_loop=True)
 
-    data['text',   'temporal', 'text'  ].edge_index = edge_index_txt
-    data['text',   'temporal', 'text'  ].edge_attr  = edge_attr_txt
-    data['image',  'temporal', 'image' ].edge_index = edge_index_img
-    data['image',  'temporal', 'image' ].edge_attr  = edge_attr_img
+    data['text',   'ordinal', 'text'  ].edge_index = edge_index_txt
+    data['text',   'ordinal', 'text'  ].edge_attr  = edge_attr_txt
+    data['image',  'ordinal', 'image' ].edge_index = edge_index_img
+    data['image',  'ordinal', 'image' ].edge_attr  = edge_attr_img
 
     # ---------- cross-modal edges (same timepoint) ----------
     # Build timeline -> compact index maps for each type
@@ -255,16 +253,16 @@ def load_multimodal_graph_v3(
     txt_map = mask_to_index(txt_mask)
     img_map = mask_to_index(img_mask)
 
-    # ---------- directional temporal relations: past and future ----------
+    # ---------- directional temporal relations: backward and forward ----------
     # We split temporal edges into two directed types for both text and image.
-    # Past edges: from earlier timestep to later timestep (messages flow from past to current).
-    # Future edges: from later timestep to earlier timestep (messages flow from future to current).
+    # Backward edges: from earlier timestep to later timestep (messages flow from previous to later).
+    # Forward edges: from later timestep to earlier timestep (messages flow from later to previous).
     date_threshold = 30
     
-    # # Text past/future
+    # # Text backward/forward
     txt_positions = np.where(txt_mask)[0].astype(np.int64)
-    past_src_t, past_dst_t, past_dt_t = [], [], []
-    fut_src_t, fut_dst_t, fut_dt_t = [], [], []
+    backward_src_t, backward_dst_t, backward_dt_t = [], [], []
+    forward_src_t, forward_dst_t, forward_dt_t = [], [], []
     for i_idx in range(len(txt_positions)):
         i_pos = int(txt_positions[i_idx])
         for j_idx in range(i_idx + 1, len(txt_positions)):
@@ -272,25 +270,25 @@ def load_multimodal_graph_v3(
             d = float(txt_positions[j_idx] - txt_positions[i_idx])
             if d <= date_threshold:
                 si = int(txt_map[i_pos]); sj = int(txt_map[j_pos])
-                past_src_t.append(si); past_dst_t.append(sj); past_dt_t.append(d)
-                fut_src_t.append(sj);  fut_dst_t.append(si);  fut_dt_t.append(d)
+                backward_src_t.append(si); backward_dst_t.append(sj); backward_dt_t.append(d)
+                forward_src_t.append(sj);  forward_dst_t.append(si);  forward_dt_t.append(d)
             else:
                 break
-    if len(past_src_t) > 0:
-        data['text', 'past', 'text'].edge_index = torch.tensor([past_src_t, past_dst_t], dtype=torch.long)
-        data['text', 'past', 'text'].edge_attr  = torch.tensor(past_dt_t, dtype=torch.float).view(-1, 1)
-        data['text', 'future', 'text'].edge_index = torch.tensor([fut_src_t, fut_dst_t], dtype=torch.long)
-        data['text', 'future', 'text'].edge_attr  = torch.tensor(fut_dt_t, dtype=torch.float).view(-1, 1)
+    if len(backward_src_t) > 0:
+        data['text', 'backward', 'text'].edge_index = torch.tensor([backward_src_t, backward_dst_t], dtype=torch.long)
+        data['text', 'backward', 'text'].edge_attr  = torch.tensor(backward_dt_t, dtype=torch.float).view(-1, 1)
+        data['text', 'forward', 'text'].edge_index = torch.tensor([forward_src_t, forward_dst_t], dtype=torch.long)
+        data['text', 'forward', 'text'].edge_attr  = torch.tensor(forward_dt_t, dtype=torch.float).view(-1, 1)
     else:
-        data['text', 'past', 'text'].edge_index = torch.zeros((2, 0), dtype=torch.long)
-        data['text', 'past', 'text'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
-        data['text', 'future', 'text'].edge_index = torch.zeros((2, 0), dtype=torch.long)
-        data['text', 'future', 'text'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
+        data['text', 'backward', 'text'].edge_index = torch.zeros((2, 0), dtype=torch.long)
+        data['text', 'backward', 'text'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
+        data['text', 'forward', 'text'].edge_index = torch.zeros((2, 0), dtype=torch.long)
+        data['text', 'forward', 'text'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
 
-    # Image past/future (only on available image steps)
+    # Image backward/forward (only on available image steps)
     img_positions = np.where(img_mask)[0].astype(np.int64)
-    past_src_i, past_dst_i, past_dt_i = [], [], []
-    fut_src_i, fut_dst_i, fut_dt_i = [], [], []
+    backward_src_i, backward_dst_i, backward_dt_i = [], [], []
+    forward_src_i, forward_dst_i, forward_dt_i = [], [], []
     for i_idx in range(len(img_positions)):
         i_pos = int(img_positions[i_idx])
         for j_idx in range(i_idx + 1, len(img_positions)):
@@ -298,21 +296,21 @@ def load_multimodal_graph_v3(
             d = float(img_positions[j_idx] - img_positions[i_idx])
             if d <= date_threshold:
                 si = int(img_map[i_pos]); sj = int(img_map[j_pos])
-                past_src_i.append(si); past_dst_i.append(sj); past_dt_i.append(d)
-                fut_src_i.append(sj);  fut_dst_i.append(si);  fut_dt_i.append(d)
+                backward_src_i.append(si); backward_dst_i.append(sj); backward_dt_i.append(d)
+                forward_src_i.append(sj);  forward_dst_i.append(si);  forward_dt_i.append(d)
             else:
                 break
             
-    if len(past_src_i) > 0:
-        data['image', 'past', 'image'].edge_index = torch.tensor([past_src_i, past_dst_i], dtype=torch.long)
-        data['image', 'past', 'image'].edge_attr  = torch.tensor(past_dt_i, dtype=torch.float).view(-1, 1)
-        data['image', 'future', 'image'].edge_index = torch.tensor([fut_src_i, fut_dst_i], dtype=torch.long)
-        data['image', 'future', 'image'].edge_attr  = torch.tensor(fut_dt_i, dtype=torch.float).view(-1, 1)
+    if len(backward_src_i) > 0:
+        data['image', 'backward', 'image'].edge_index = torch.tensor([backward_src_i, backward_dst_i], dtype=torch.long)
+        data['image', 'backward', 'image'].edge_attr  = torch.tensor(backward_dt_i, dtype=torch.float).view(-1, 1)
+        data['image', 'forward', 'image'].edge_index = torch.tensor([forward_src_i, forward_dst_i], dtype=torch.long)
+        data['image', 'forward', 'image'].edge_attr  = torch.tensor(forward_dt_i, dtype=torch.float).view(-1, 1)
     else:
-        data['image', 'past', 'image'].edge_index = torch.zeros((2, 0), dtype=torch.long)
-        data['image', 'past', 'image'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
-        data['image', 'future', 'image'].edge_index = torch.zeros((2, 0), dtype=torch.long)
-        data['image', 'future', 'image'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
+        data['image', 'backward', 'image'].edge_index = torch.zeros((2, 0), dtype=torch.long)
+        data['image', 'backward', 'image'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
+        data['image', 'forward', 'image'].edge_index = torch.zeros((2, 0), dtype=torch.long)
+        data['image', 'forward', 'image'].edge_attr  = torch.zeros((0, 1), dtype=torch.float)
 
     # text <-> image at timesteps where both exist
     both_t = np.where(txt_mask & img_mask)[0]
@@ -325,7 +323,7 @@ def load_multimodal_graph_v3(
     data['image', 'aligns_with', 'text' ].edge_index = torch.stack([ti_dst, ti_src], dim=0)
     data['image', 'aligns_with', 'text' ].edge_attr  = zeros_ti
     
-    print(t_emb.shape, img_mat.shape, len(past_src_i))
+    print(t_emb.shape, img_mat.shape, len(backward_src_i))
     return data
 
 class GraphTwitterDataset(TimeDataset):
@@ -335,7 +333,7 @@ class GraphTwitterDataset(TimeDataset):
         return 1
 
     def __getitem__(self, idx):
-        sample = load_multimodal_graph_v3(context_size=args.K, W_size=args.window_size, aval_rate=self.args.aval_rate)
+        sample = load_multimodal_graph(context_size=args.K, W_size=args.window_size, aval_rate=self.args.aval_rate)
 
         return sample
     
@@ -348,7 +346,7 @@ parser = argparse.ArgumentParser(description="Do stuff.")
 parser.add_argument("--config_file", type=str, default="./configs/base_config_graph.yaml")
 parser.add_argument("--model", type=str, default="HGNNv8")
 parser.add_argument("--dataset", type=str, default="twitter")
-parser.add_argument("--window_size", type=int, default=1024)
+parser.add_argument("--window_size", type=int, default=128)
 parser.add_argument("--position_embeddings", type=str, default="time2vec")
 parser.add_argument("--image_embeddings_type", type=str, default="clip")
 parser.add_argument("--text_embeddings_type", type=str, default="mentalbert")

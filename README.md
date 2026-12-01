@@ -11,14 +11,14 @@ Uban, Ana-Sabina, Berta Chulvi, and Paolo Rosso. [Explainability of Depression D
 
 ```python
 # Twitter
-python extract_twitter_embeddings.py --modality image --embs dino
+python extract_twitter_embeddings.py --modality image --embs clip
 python extract_twitter_embeddings.py --modality text --embs mentalbert
 ```
 
 ## 🚀 Training and Evaluating
 ```python
 
-python main_graph_twitter.py --dataset twitter --window_size 128 --K 30 --group TEGHT --fold 0
+python main_graph_twitter.py --window_size 128 --K 30 --model TEGHT --fold 0
 
-python evaluate_graph_twitter.py --name checkpoint_folder --group TEGHT --fold 0 --window_size 128
+python evaluate_graph_twitter.py --window_size 128 --K 30 --model TEGHT --fold 0 
 
